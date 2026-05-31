@@ -1,0 +1,103 @@
+{
+  "name": "AI Job Hunter — Daily Refresh",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 24 }]
+        }
+      },
+      "id": "node-schedule",
+      "name": "Every 24h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300],
+      "notes": "Fires once a day. Job boards refresh slowly — no point hammering them."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8001/refresh-jobs",
+        "options": { "timeout": 600000 }
+      },
+      "id": "node-refresh",
+      "name": "Fetch + Score + Save",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300],
+      "notes": "Backend does: (1) fetch RemoteOK + WeWorkRemotely, (2) dedupe, (3) ask Ollama to score each job 1-10, (4) for jobs scoring 6+, write a cover letter, (5) save to SQLite. Returns counts. 5-min timeout to allow for ~50 jobs through Ollama."
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8001/stats",
+        "options": {}
+      },
+      "id": "node-stats",
+      "name": "Fetch Stats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300],
+      "notes": "Gets current top_matches / good_matches counts. Used by the IF below to decide whether to send a notification."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "id": "has-top",
+              "leftValue": "={{ $json.top_matches }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ]
+        }
+      },
+      "id": "node-if",
+      "name": "Any 9+ matches?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300],
+      "notes": "If today brought in any top-tier matches (score >= 9), trigger the notification branch. Otherwise just stop — no spam."
+    },
+    {
+      "parameters": { "options": {} },
+      "id": "node-notify",
+      "name": "Notify (placeholder)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1120, 200],
+      "notes": "Hook for sending yourself a daily digest. Swap this for an Email node, a Telegram node, or a webhook to your phone. Wired and ready — just configure your channel of choice."
+    },
+    {
+      "parameters": { "options": {} },
+      "id": "node-noop",
+      "name": "No top matches today",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1120, 400]
+    }
+  ],
+  "connections": {
+    "Every 24h": {
+      "main": [[{ "node": "Fetch + Score + Save", "type": "main", "index": 0 }]]
+    },
+    "Fetch + Score + Save": {
+      "main": [[{ "node": "Fetch Stats", "type": "main", "index": 0 }]]
+    },
+    "Fetch Stats": {
+      "main": [[{ "node": "Any 9+ matches?", "type": "main", "index": 0 }]]
+    },
+    "Any 9+ matches?": {
+      "main": [
+        [{ "node": "Notify (placeholder)", "type": "main", "index": 0 }],
+        [{ "node": "No top matches today", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Daily job hunting: fetches from RemoteOK + WeWorkRemotely, AI-scores each against your profile, generates cover letters for top matches, surfaces them on the dashboard."
+  }
+}
